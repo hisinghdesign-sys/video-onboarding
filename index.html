@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Car flow onboarding</title>
+<meta name="claude:search" content="An iPhone prototype of a car-shopping onboarding flow. A cinematic studio film of a white SUV plays full screen behind a floating bottom sheet. Spinning the sheet's wheel picker scrubs the film to each choice: budget, body type, transmission, fuel and kilometres driven. It works like an interactive product video, with a picker-driven camera.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--brand:#4636FD;--ink:#000;--label2:rgba(60,60,67,.6);--sep:rgba(60,60,67,.12);--row:36px;color-scheme:light}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#14161a}
+body{font:17px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--ink);display:grid;place-items:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-font-smoothing:antialiased}
+#phone{position:relative;overflow:hidden;background:#e9edf1;width:min(390px,calc((100dvh - 40px)*390/844));aspect-ratio:390/844;border-radius:44px;box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 10px #050608}
+@media (max-width:520px){#phone{width:100vw;height:100dvh;aspect-ratio:auto;border-radius:0;box-shadow:none}#note{display:none}}
+video,canvas,#poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;pointer-events:none}
+#poster{background:#e9edf1 center/cover no-repeat}
+#vf{z-index:2}#vr{z-index:1}
+#fade{z-index:5;opacity:0}
+#back{position:absolute;z-index:10;left:16px;top:calc(env(safe-area-inset-top,0px) + 14px);width:40px;height:40px;border-radius:50%;border:1px solid rgba(11,19,36,.08);background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);display:grid;place-items:center;cursor:pointer;padding:0}
+#back svg{width:18px;height:18px}
+#back[aria-disabled=true]{opacity:.45}
+
+/* sheet: one type scale. title 17 semibold · picker 20 regular · button 17 semibold */
+#sheet{position:absolute;z-index:10;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);background:#fff;border-radius:24px;padding:18px 16px 16px;box-shadow:0 10px 40px rgba(16,24,40,.12),0 1px 2px rgba(16,24,40,.06)}
+h1{margin:0;font-size:17px;line-height:22px;font-weight:600;text-align:center;letter-spacing:-.41px;transition:opacity .2s ease}
+h1.out{opacity:0}
+hr{border:0;border-top:1px solid var(--sep);margin:14px 0 6px}
+#body{position:relative}
+
+/* iOS-style wheel: 5 rows on a cylinder, grey selection band, text turns black inside the band */
+#wheel{position:relative;height:calc(var(--row)*5)}
+#band{position:absolute;left:0;right:0;top:calc(var(--row)*2);height:var(--row);border-radius:9px;background:rgba(118,118,128,.12)}
+#list{position:relative;height:100%;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding:calc(var(--row)*2) 0;outline:none}
+#list::-webkit-scrollbar{display:none}
+#list .opt{height:var(--row);scroll-snap-align:center;color:transparent;cursor:pointer;font-size:20px;line-height:var(--row);text-align:center;white-space:nowrap}
+/* what you see: a drum drawn outside the scroller (the scroller stays an invisible touch layer, so iOS momentum + snapping are native) */
+#drum,#lens{position:absolute;left:0;right:0;pointer-events:none;overflow:hidden;font-size:20px;letter-spacing:.2px}
+#drum{top:0;bottom:0;-webkit-mask-image:linear-gradient(#000 calc(var(--row)*2),transparent calc(var(--row)*2),transparent calc(var(--row)*3),#000 calc(var(--row)*3));mask-image:linear-gradient(#000 calc(var(--row)*2),transparent calc(var(--row)*2),transparent calc(var(--row)*3),#000 calc(var(--row)*3))}
+#lens{top:calc(var(--row)*2);height:var(--row)}
+.dopt{position:absolute;left:0;right:0;top:50%;height:var(--row);margin-top:calc(var(--row)/-2);display:grid;place-items:center;white-space:nowrap;color:var(--label2);backface-visibility:hidden;will-change:transform}
+#lens .dopt{color:var(--ink)}
+
+#sum{display:none;height:140px}
+#sum div{display:flex;justify-content:space-between;font-size:15px;line-height:28px;border-bottom:1px solid var(--sep)}
+#sum div:last-child{border:0}
+#sum span{color:var(--label2)}#sum b{font-weight:600}
+.summary #wheel{display:none}.summary #sum{display:block}
+#go{width:100%;height:50px;margin-top:12px;border:0;border-radius:14px;background:var(--brand);color:#fff;font:600 17px/1 inherit;font-family:inherit;letter-spacing:-.41px;display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+#go svg{width:17px;height:17px}
+#again{display:none;width:100%;height:40px;border:0;background:none;color:var(--brand);font:600 15px/1 inherit;font-family:inherit;cursor:pointer}
+.summary #again{display:block}
+button:focus-visible,#list:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+/* busy (first load, and while the camera moves): picker + buttons step out, a spinner takes their place */
+#wheel,#sum,#go,#again{transition:opacity .42s ease,transform .42s cubic-bezier(.2,.8,.2,1)}
+#go{transition-delay:.09s}#again{transition-delay:.15s}
+.busy #wheel,.busy #sum,.busy #go,.busy #again{opacity:0;transform:translateY(8px);pointer-events:none;transition-duration:.16s;transition-delay:0s}
+.busy #list{overflow:hidden}
+#spin{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:0;transform:scale(.9);transition:opacity .16s ease,transform .16s ease}
+.busy #spin{opacity:1;transform:none;transition:opacity .25s ease .08s,transform .25s ease .08s}
+#spin svg{width:40px;height:40px;animation:spin .9s steps(8) infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#prog{position:absolute;left:0;right:0;top:calc(50% + 34px);text-align:center;font-size:13px;color:var(--label2);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){#spin svg{animation-duration:1.8s}#wheel,#sum,#go,#again{transform:none!important}}
+#note{position:fixed;left:0;right:0;bottom:8px;text-align:center;color:#8a8f98;font-size:12px}
+</style>
+</head>
+<body>
+<div id="phone">
+  <div id="poster" style="background-image:url(poster.jpg)"></div>
+  <video id="vr" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
+  <video id="vf" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback poster="poster.jpg"></video>
+  <canvas id="fade" width="720" height="1280"></canvas>
+  <button id="back" aria-label="Back" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="#0B1324" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <section id="sheet" class="busy" aria-busy="true">
+    <h1 id="title" aria-live="polite">Select your budget</h1>
+    <hr>
+    <div id="body">
+      <div id="wheel"><div id="band"></div><div id="drum" aria-hidden="true"></div><div id="lens" aria-hidden="true"></div><div id="list" role="listbox" tabindex="-1" aria-labelledby="title"></div></div>
+      <div id="sum"></div>
+      <button id="go" disabled><span id="goTxt">Explore cars</span><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+      <button id="again">Start over</button>
+      <div id="spin" role="status" aria-label="Loading"><svg viewBox="0 0 40 40" fill="none" stroke="#8E8E93" stroke-width="3.6" stroke-linecap="round"><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(0 20 20)" opacity="1"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(45 20 20)" opacity="0.23"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(90 20 20)" opacity="0.34"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(135 20 20)" opacity="0.45"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(180 20 20)" opacity="0.56"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(225 20 20)" opacity="0.67"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(270 20 20)" opacity="0.78"/><line x1="20" y1="4" x2="20" y2="11.5" transform="rotate(315 20 20)" opacity="0.89"/></svg><span id="prog"></span></div>
+    </div>
+  </section>
+</div>
+<div id="note">Prototype · car counts are sample numbers</div>
+<script>
+{
+const FPS = 24;
+// Stills: [id, first frame, last frame, soft] (0-based): where the Higgsfield film settles on each choice.
+// Measured from the film itself. soft = the still has a small change inside, so skipping across it crossfades.
+const STILLS = [
+  ['empty',0,12],
+  ['u5',18,55],['b58',79,116],['b812',140,176],['b12',201,236],['flex',277,307],['xB',341,359],
+  ['suv',362,392],['sedan',413,446],['hatch',471,502],['xBody',541,551],
+  ['manual',609,635],['auto',640,673],['xTr',729,734],
+  ['petrol',797,819],['diesel',858,876],['cng',878,917],['ev',919,956],['xFuel',1022,1030],
+  ['k10',1114,1129],['k30',1131,1208,1],['k50',1210,1219],['end',1314,1338]
+];
+// Stills that show nearly the same picture: the film crossfades between them.
+const ALIAS = [['b12','xB'],['suv','xBody'],['xBody','xTr'],['xTr','xFuel'],['xFuel','end']];
+const STEPS = [
+  {title:'Select your budget', exit:'xB', opts:[['u5','Under 5 lakhs',4812],['b58','5–8 lakhs',7936],['b812','8–12 lakhs',6240],['b12','Above 12 lakhs',3918],['flex',"I'm flexible",22906]]},
+  {title:'Select Body type', exit:'xBody', opts:[['suv','SUV',.52],['sedan','Sedan',.24],['hatch','Hatchback',.38]]},
+  {title:'Select transmission', exit:'xTr', opts:[['manual','Manual',.64],['auto','Automatic',.48]]},
+  {title:'Select fuel type', exit:'xFuel', opts:[['petrol','Petrol',.7],['diesel','Diesel',.34],['cng','CNG',.16],['ev','Electric',.08]]},
+  {title:'Kilometres driven', exit:'end', opts:[['k10','Under 10,000 km',.22],['k30','Under 30,000 km',.55],['k50','Under 50,000 km',.78]]}
+];
+const LABELS = ['Budget','Body type','Transmission','Fuel','Kilometres'];
+const PENALTY = 40, CUT = 100, JUMP = 30;
+
+const $ = id => document.getElementById(id);
+const vf = $('vf'), vr = $('vr'), fade = $('fade'), list = $('list'), drum = $('drum'), lens = $('lens');
+const idx = Object.fromEntries(STILLS.map((s,i)=>[s[0],i]));
+const OPT = new Set(STEPS.flatMap(s=>s.opts.map(o=>o[0])));
+let N = 1339;
+
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const once = (el,ev,ms=1200) => new Promise(r=>{let t;const f=()=>{clearTimeout(t);el.removeEventListener(ev,f);r()};el.addEventListener(ev,f);t=setTimeout(f,ms)});
+const presented = el => new Promise(r=>{
+  if (el.requestVideoFrameCallback){let d=0;el.requestVideoFrameCallback(()=>{d=1;r()});setTimeout(()=>{if(!d)r()},160)}
+  else requestAnimationFrame(()=>requestAnimationFrame(r));
+});
+
+/* ---------- player: forward film + reversed film, swapped as direction changes ---------- */
+const P = {
+  active: vf, tok: 0, chain: Promise.resolve(), step: false,
+  tF: k => (k+.5)/FPS, tR: k => (N-1-k+.5)/FPS,
+  cur(){ return this.active===vr ? (N-1)-(vr.currentTime*FPS-.5) : vf.currentTime*FPS-.5 },
+  async seek(el,k){ const t = el===vf ? this.tF(k) : this.tR(k); if (Math.abs(el.currentTime-t) < .25/FPS) return; el.currentTime = t; await once(el,'seeked'); },
+  async use(el,k,tok){
+    if (this.active===el) return;
+    await this.seek(el,k); await presented(el);
+    if (tok!==this.tok) return;
+    el.style.zIndex = 2; this.active.style.zIndex = 1; this.active = el;
+  },
+  async move(a,b,rate,tok){
+    const fwd = b > a, el = (fwd || this.step) ? vf : vr;
+    await this.use(el,a,tok); if (tok!==this.tok) return;
+    if (Math.abs(this.cur()-a) > .75) { await this.seek(el,a); if (tok!==this.tok) return; }
+    if (this.step) return this.stepMove(a,b,rate,tok);
+    el.playbackRate = rate;
+    try { await el.play(); } catch(e){ this.step = true; return this.stepMove(a,b,rate,tok); }
+    await new Promise(res=>{
+      const tick = () => {
+        if (tok!==this.tok) { el.pause(); return res(); }
+        const p = this.cur();
+        if ((fwd ? p >= b-.6 : p <= b+.6) || el.paused || el.ended) { el.pause(); return res(); }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    if (tok===this.tok) await this.seek(el,b);
+  },
+  async stepMove(a,b,rate,tok){ // fallback when the browser refuses play() (e.g. iOS Low Power Mode)
+    const d = Math.sign(b-a), inc = Math.max(1,Math.round(rate));
+    for (let k=a; d>0 ? k<b : k>b; k+=d*inc) {
+      const t0 = performance.now(); await this.seek(vf,k); if (tok!==this.tok) return;
+      const w = 1000/FPS/rate*inc - (performance.now()-t0); if (w>0) await sleep(w);
+    }
+    await this.seek(vf,b);
+  },
+  async cut(k,tok,ms=380){
+    const ctx = fade.getContext('2d');
+    try { ctx.drawImage(this.active,0,0,fade.width,fade.height); } catch(e){}
+    fade.style.transition = 'none'; fade.style.opacity = 1;
+    await this.use(vf,k,tok); if (tok!==this.tok) return;
+    await this.seek(vf,k); await presented(vf);
+    fade.style.transition = `opacity ${ms}ms ease`; fade.style.opacity = 0;
+    await sleep(ms);
+  },
+  // shortest route between stills: along the film either way, through identical stills, or a crossfade
+  plan(from, target, allowCut, penalty=PENALTY){
+    const T = idx[target], n = STILLS.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(null), seen = Array(n).fill(false);
+    const p = from;
+    let inside = STILLS.findIndex(s => p >= s[1]-.5 && p <= s[2]+.5);
+    if (inside >= 0) dist[inside] = 0;
+    else {
+      const B = STILLS.findIndex(s => s[1] > p), A = B-1;
+      if (A >= 0){ dist[A] = p-STILLS[A][2]; prev[A] = {from:-1,type:'rev'} }
+      if (B >= 0){ dist[B] = STILLS[B][1]-p; prev[B] = {from:-1,type:'fwd'} }
+    }
+    const pen = v => (OPT.has(STILLS[v][0]) && v!==T) ? penalty : 0;
+    for(;;){
+      let u=-1; for(let i=0;i<n;i++) if(!seen[i] && dist[i]<Infinity && (u<0||dist[i]<dist[u])) u=i;
+      if (u<0 || u===T) break; seen[u]=true;
+      const edges = [];
+      if (u+1<n) edges.push([u+1, STILLS[u+1][1]-STILLS[u][2], 'fwd']);
+      if (u>0) edges.push([u-1, STILLS[u][1]-STILLS[u-1][2], 'rev']);
+      for (const [x,y] of ALIAS){ if (idx[x]===u) edges.push([idx[y],JUMP,'jump']); if (idx[y]===u) edges.push([idx[x],JUMP,'jump']); }
+      for (const [v,c,type] of edges){ const nd = dist[u]+c+pen(v); if (nd < dist[v]){ dist[v]=nd; prev[v]={from:u,type} } }
+    }
+    if (allowCut && dist[T] > CUT) return [{type:'cut', to:T}];
+    const path = []; let v = T;
+    while (prev[v]) { path.unshift({...prev[v], to:v}); if (prev[v].from<0) break; v = prev[v].from; }
+    return path;
+  },
+  run(p, edges, rate, tok){
+    return (async()=>{
+      for (const e of edges){
+        if (tok!==this.tok) return;
+        const to = STILLS[e.to];
+        if (e.type==='cut') { await this.cut(to[1],tok); p = to[1]; }
+        else if (e.type==='jump') { await this.cut(to[1],tok,260); p = to[1]; }
+        else {
+          const fwd = e.type==='fwd', a = e.from<0 ? p : STILLS[e.from][fwd ? 2 : 1];
+          if (e.from>=0 && STILLS[e.from][3] && Math.abs(this.cur()-a) > .75) await this.cut(a,tok,180);
+          if (tok!==this.tok) return;
+          await this.move(a, fwd ? to[1] : to[2], rate, tok); p = fwd ? to[1] : to[2];
+        }
+      }
+      if (tok===this.tok && Math.abs(this.cur()-p) > .75) await this.seek(this.active===vr && !this.step ? vr : vf, p);
+    })();
+  },
+  // legs: [{to, cut, sec, max}] run one after another; a new call cancels the old one
+  go(legs){
+    const tok = ++this.tok;
+    vf.pause(); vr.pause();
+    this.chain = this.chain.then(async()=>{
+      if (tok!==this.tok) return;
+      let from = this.cur();
+      for (const L of legs){
+        if (tok!==this.tok) return;
+        const edges = L.force ? [{type:'cut',to:idx[L.to]}] : this.plan(from, L.to, L.cut, L.pen ?? PENALTY);
+        let frames = 0, q = from;
+        for (const e of edges){ const s=STILLS[e.to]; if(e.type==='fwd'){frames+=s[1]-(e.from<0?q:STILLS[e.from][2]);q=s[1]} else if(e.type==='rev'){frames+=(e.from<0?q:STILLS[e.from][1])-s[2];q=s[2]} else q=s[1]; }
+        const rate = Math.min(L.max||2, Math.max(1, frames/(FPS*(L.sec||2))));
+        await this.run(from, edges, rate, tok);
+        from = STILLS[idx[L.to]][1];
+      }
+    }).catch(()=>{});
+    return this.chain;
+  }
+};
+
+/* ---------- UI ---------- */
+const S = {step:0, sel:[0,0,0,0,0], summary:false, ready:false, busy:true};
+const row = () => list.firstElementChild ? list.firstElementChild.offsetHeight : 36;
+let shown = -1, timer = 0;
+
+function count(){
+  let n = STEPS[0].opts[S.sel[0]][2];
+  for (let i=1;i<=Math.min(S.step,4);i++) n *= STEPS[i].opts[S.sel[i]][2];
+  return Math.max(3, Math.round(n));
+}
+function label(){
+  if (S.ready) $('goTxt').textContent = `Explore ${count().toLocaleString('en-IN')} cars`;
+}
+// rows sit on a drum: each row is A radians further round it. Grey copy outside the band, black copy inside it.
+const A = .4;
+function paintWheel(){
+  const h = row(), top = list.scrollTop, R = h/A, g = drum.children, k = lens.children;
+  for (let i=0;i<list.children.length;i++){
+    const d = (i*h-top)/h, th = Math.max(-1.5, Math.min(1.5, d*A));
+    const tf = `translateY(${(R*Math.sin(th)).toFixed(2)}px) perspective(480px) rotateX(${(-th).toFixed(3)}rad)`;
+    const o = Math.max(0, Math.cos(th))**1.6 * Math.max(0, Math.min(1, (2.9-Math.abs(d))/.6));
+    if (g[i]){ g[i].style.transform = tf; g[i].style.opacity = o; }
+    if (k[i]) k[i].style.transform = tf;
+    list.children[i].setAttribute('aria-selected', Math.abs(d) < .5);
+  }
+}
+function renderStep(){
+  const st = STEPS[S.step];
+  $('title').textContent = S.summary ? 'Your picks' : st.title;
+  $('sheet').classList.toggle('summary', S.summary);
+  $('back').setAttribute('aria-disabled', S.step===0 && !S.summary);
+  if (S.summary){
+    $('sum').innerHTML = STEPS.map((s,i)=>`<div><span>${LABELS[i]}</span><b>${s.opts[S.sel[i]][1]}</b></div>`).join('');
+  } else {
+    list.innerHTML = st.opts.map((o,i)=>`<div class="opt" role="option" data-i="${i}">${o[1]}</div>`).join('');
+    drum.innerHTML = lens.innerHTML = st.opts.map(o=>`<div class="dopt">${o[1]}</div>`).join('');
+    shown = S.sel[S.step];
+    list.scrollTop = shown*row();
+    paintWheel();
+  }
+  label();
+}
+function swapSheet(){
+  const t = $('title'); t.classList.add('out');
+  setTimeout(()=>{ renderStep(); t.classList.remove('out'); }, 200);
+}
+// the picker is locked while the film loads and while the camera moves between steps
+let navTok = 0;
+function setBusy(b){
+  S.busy = b;
+  $('sheet').classList.toggle('busy', b);
+  $('sheet').setAttribute('aria-busy', b);
+  $('go').disabled = b || !S.ready;
+  list.tabIndex = b ? -1 : 0;
+  if (!b && !S.summary) paintWheel();
+  list.setAttribute('aria-disabled', b);
+}
+function nav(legs){
+  const t = ++navTok; setBusy(true);
+  // the spinner stays at least 600ms so it never flickers
+  return Promise.all([P.go(legs), sleep(600)]).then(()=>{ if (t===navTok) setBusy(false); });
+}
+function pick(i){
+  if (S.busy && !S.summary && list.children.length) { if (i!==shown) list.scrollTop = shown*row(); return; }
+  if (i===shown || S.summary) return;
+  shown = i; S.sel[S.step] = i; label();
+  clearTimeout(timer);
+  timer = setTimeout(()=>{ if (S.ready) P.go([{to:STEPS[S.step].opts[i][0], sec:1.8, max:2.5, pen:0}]); }, 70);
+}
+list.addEventListener('scroll', ()=>{ paintWheel(); pick(Math.max(0,Math.min(list.children.length-1,Math.round(list.scrollTop/row())))); }, {passive:true});
+list.addEventListener('click', e=>{ const o = e.target.closest('.opt'); if (o) list.scrollTo({top:+o.dataset.i*row(), behavior:'smooth'}); });
+list.addEventListener('keydown', e=>{
+  const d = e.key==='ArrowDown' ? 1 : e.key==='ArrowUp' ? -1 : 0; if (!d || S.busy) return;
+  e.preventDefault(); const i = Math.max(0,Math.min(list.children.length-1, shown+d));
+  list.scrollTo({top:i*row(), behavior:'smooth'});
+});
+
+$('go').addEventListener('click', ()=>{
+  if (!S.ready || S.busy) return;
+  if (S.summary) return pulse();
+  const st = STEPS[S.step];
+  if (S.step < 4){
+    const next = S.step+1;
+    nav([{to:st.exit, cut:true, sec:2.2, max:2}, {to:STEPS[next].opts[S.sel[next]][0], sec:3.2, max:1.6}]);
+    S.step = next;
+  } else {
+    nav([{to:'end', cut:true, sec:3, max:1.6}]);
+    S.summary = true;
+  }
+  swapSheet();
+});
+$('back').addEventListener('click', ()=>{
+  if (!S.ready) return;
+  if (S.summary){ S.summary = false; nav([{to:STEPS[4].opts[S.sel[4]][0], sec:3, max:1.6}]); return swapSheet(); }
+  if (S.step===0) return;
+  const prev = S.step-1;
+  nav([{to:STEPS[prev].exit, cut:true, sec:2.2, max:2}, {to:STEPS[prev].opts[S.sel[prev]][0], sec:3, max:1.6}]);
+  S.step = prev; swapSheet();
+});
+$('again').addEventListener('click', ()=>{
+  S.step = 0; S.summary = false; S.sel = [0,0,0,0,0];
+  nav([{to:'empty', force:true}, {to:'u5', sec:2.2, max:1}]);
+  swapSheet();
+});
+function pulse(){ const b=$('go'); b.animate([{transform:'scale(1)'},{transform:'scale(.97)'},{transform:'scale(1)'}],{duration:220}); }
+
+// iOS only lets a page start video it has played once from a touch: prime both films on the first touch
+let primed = false;
+addEventListener('pointerdown', ()=>{
+  if (primed || !S.ready || !P.step) return; primed = true;
+  for (const v of [vf,vr]) { const p = v.play(); if (p) p.then(()=>{ v.pause(); P.step = false; }).catch(()=>{}); }
+}, {capture:true});
+
+/* ---------- load: fetch both films fully so scrubbing never waits on the network ---------- */
+async function grab(url, onp, type){
+  const r = await fetch(url); if (!r.ok) throw new Error(url);
+  const total = +r.headers.get('content-length') || 0;
+  if (!r.body || !total) { const b = await r.blob(); onp(b.size,b.size); return new Blob([b],{type}); }
+  const rd = r.body.getReader(), parts = []; let got = 0;
+  for(;;){ const {done,value} = await rd.read(); if (done) break; parts.push(value); got += value.length; onp(got,total); }
+  return new Blob(parts, {type});
+}
+async function load(){
+  const mp4 = vf.canPlayType('video/mp4; codecs="avc1.640028"');
+  const ext = mp4 ? 'mp4' : 'webm';
+  const prog = [0,0], tot = [0,0];
+  const upd = () => { const g = prog[0]+prog[1], t = tot[0]+tot[1]; $('prog').textContent = t ? `Loading film · ${Math.round(g/t*100)}%` : g ? `Loading film · ${(g/1e6).toFixed(1)} MB` : 'Loading film…'; };
+  upd();
+  let srcF = `film.${ext}`, srcR = `film_rev.${ext}`;
+  if (location.protocol !== 'file:') try {
+    const [bf, br] = await Promise.all([
+      grab(srcF,(g,t)=>{prog[0]=g;tot[0]=t;upd()},'video/'+ext),
+      grab(srcR,(g,t)=>{prog[1]=g;tot[1]=t;upd()},'video/'+ext)
+    ]);
+    srcF = URL.createObjectURL(bf); srcR = URL.createObjectURL(br);
+  } catch(e) {}
+  vf.src = srcF; vr.src = srcR;
+  await Promise.all([once(vf,'loadedmetadata',8000), once(vr,'loadedmetadata',8000)]);
+  if (vf.duration) N = Math.round(vf.duration*FPS);
+  await P.seek(vf,0); await P.seek(vr,0);
+  S.ready = true; label();
+  $('poster').style.display = 'none';
+  $('prog').textContent = '';
+  nav([{to:'u5', sec:2.2, max:1}]);
+}
+window.__proto = {P,S,STILLS};
+renderStep();
+load();
+}
+</script>
+</body>
+</html>
